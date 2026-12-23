@@ -9,6 +9,10 @@ What is bounded by L, component by component:
 The polar step itself stretches angles by 1/r, so no global bound exists: the
 whole chart is bi-Lipschitz only for |u| >= r_min, with angles compared modulo
 2*pi (see `wrapped_difference`).
+
+The warp cannot change an interchange intervention: the swap computes
+g^-1(g(th_source)) = th_source whatever g is. Only U, c and A affect accuracy; g
+merely relabels the angle (tests/test_identity_swap.py checks this).
 """
 
 import math
