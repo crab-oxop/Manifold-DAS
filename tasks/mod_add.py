@@ -112,12 +112,13 @@ def make_pairs(model: ModAddTransformer, split: ValueSplit, kind: str, n: int, s
     b, b_src = bs[torch.randint(len(bs), (2, n), generator=g)]
     h, src = model.resid_pre(a, b), model.resid_pre(a_src, b_src)
     y_base, y_cf = (a + b) % model.p, (a_src + b) % model.p
+    ids = torch.stack([a, a_src], 1)
     if site == "answer":
-        return InterchangeSet(model.resid_mid(h), model.resid_mid(src), y_base, y_cf,
+        return InterchangeSet(model.resid_mid(h), model.resid_mid(src), y_base, y_cf, ids,
                               lambda h_new, i: model.from_mid(h_new))
     if site != "operand":
         raise ValueError(f"unknown site {site!r}")
-    return InterchangeSet(h[:, 0], src[:, 0], y_base, y_cf,
+    return InterchangeSet(h[:, 0], src[:, 0], y_base, y_cf, ids,
                           lambda h_new, i: model.from_resid(torch.cat([h_new[:, None], h[i, 1:]], 1)))
 
 

@@ -46,4 +46,5 @@ def make_pairs(net: LinearCircuit, split: ValueSplit, kind: str, n: int, seed: i
     if len(keep) < n:
         raise ValueError("not enough pairs of each kind; raise the oversampling factor")
     h1, src, h2 = (net.hidden(v[keep], g) for v in (v_base, v_src, v2))
-    return InterchangeSet(h1, src, y_base[keep], y_cf[keep], lambda h, i: net.output(h, h2[i]))
+    return InterchangeSet(h1, src, y_base[keep], y_cf[keep], pick[keep],
+                          lambda h, i: net.output(h, h2[i]))

@@ -1,6 +1,7 @@
 """Circle (S^1) and torus (T^n) charts: swap angles, keep radii.
 
-For each 2-D block:  u = A (z - c),  r = sqrt(|u|^2 + EPS),  th = atan2(u2, u1),
+z is first centred on the training mean and divided by one overall scale (`fit`), so
+learning rates mean the same for any model. Then for each 2-D block:  u = A (z - c),  r = sqrt(|u|^2 + EPS),  th = atan2(u2, u1),
 and the swapped coordinate is th. A has singular values in [1/sqrt(L), sqrt(L)], so it
 can turn an ellipse into a circle, with a stretch ratio of at most L.
 
@@ -39,10 +40,13 @@ class CircleTorusChart(InvertibleChart):
         # the left would only add a constant to th, which a swap cannot see.
         self.axis = nn.Parameter(torch.zeros(n_circles))
         self.raw_log_s = nn.Parameter(torch.zeros(n_circles, 2))
+        self.register_buffer("mu", torch.zeros(2 * n_circles))
+        self.register_buffer("sigma", torch.ones(()))
 
     @torch.no_grad()
     def fit(self, z_train: torch.Tensor) -> None:
-        self.center.copy_(z_train.mean(0).reshape(-1, 2))
+        self.mu.copy_(z_train.mean(0))
+        self.sigma.copy_((z_train - self.mu).square().mean().sqrt() + 1e-5)
 
     def singular_values(self) -> torch.Tensor:
         """[n, 2], each in [1/sqrt(L), sqrt(L)]."""
@@ -55,7 +59,7 @@ class CircleTorusChart(InvertibleChart):
         return torch.stack([torch.stack([c, -s], -1), torch.stack([s, c], -1)], -2)
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
-        x = z.unflatten(-1, (-1, 2)) - self.center                           # [..., n, 2]
+        x = ((z - self.mu) / self.sigma).unflatten(-1, (-1, 2)) - self.center  # [..., n, 2]
         u = torch.einsum("nij,...nj->...ni", self.rotation(), x) * self.singular_values()
         r = torch.sqrt(u.square().sum(-1) + EPS)                             # [..., n]
         # atan2 has no gradient at exactly (0, 0); use angle 0 there instead.
@@ -68,7 +72,7 @@ class CircleTorusChart(InvertibleChart):
         r = torch.sqrt((r_eps.square() - EPS).clamp(min=1e-14))      # undo EPS exactly
         u = torch.stack([r * torch.cos(th), r * torch.sin(th)], -1)  # [..., n, 2]
         x = torch.einsum("nji,...nj->...ni", self.rotation(), u / self.singular_values())
-        return (x + self.center).flatten(-2)
+        return (x + self.center).flatten(-2) * self.sigma + self.mu
 
     def curvature_penalty(self) -> torch.Tensor:
         """How far A is from a rotation."""

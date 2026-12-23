@@ -6,7 +6,7 @@ import torch
 
 from manifold_das import Linear1DChart, contiguous_split, hole_and_tail_split
 from manifold_das.metrics import EvalReport, geometry_lift, iia, one_dof_ratio
-from manifold_das.trainer import evaluate, fit_chart, swapped_logits
+from manifold_das.trainer import TrainConfig, evaluate, fit_chart, swapped_logits, train_val_split
 from tasks import linear_control, mod_add
 
 SPLIT = hole_and_tail_split(range(101), (35, 54), 80)
@@ -69,3 +69,14 @@ def test_metrics_and_report():
     assert one_dof_ratio(0.8, 0.8) == 1.0 and math.isnan(one_dof_ratio(0.5, 0.0))
     row = EvalReport("m", "t", 0, "mlp", 2, 1, math.inf, 0, 1.0, 0.0, 0.0, 0.1, 1.0)
     assert json.loads(row.to_json())["lipschitz_L"] == "inf"
+
+
+def test_validation_values_never_reach_the_fit():
+    data = linear_control.make_pairs(linear_control.LinearCircuit(), SPLIT, "in_dist", 2000, 0)
+    torch.manual_seed(0)
+    fit, val = train_val_split(data, TrainConfig())
+    seen = set(data.values[fit].flatten().tolist())
+    assert len(fit) and len(val) and seen <= set(SPLIT.train)
+    assert seen.isdisjoint(data.values[val][:, 1].tolist())
+    fit, val = train_val_split(data, TrainConfig(val_by="row"))
+    assert set(fit.tolist()).isdisjoint(val.tolist()) and len(fit) + len(val) == 2000

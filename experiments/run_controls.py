@@ -35,7 +35,12 @@ CHARTS = {
     # The whole 128-d residual stream, half of it swapped: the unrestricted map of Sutter et al.
     "mlp-full": lambda: UnconstrainedMLPChart(128, causal_dims=64, width=512),
 }
-FULL_MLP_CONFIG = TrainConfig(batch_size=512, epochs=32, patience=32, random_restarts=0)
+# Finding four circles at once is a hard search: only about 1 start in 3 succeeds. Every
+# positive-control chart therefore gets the same 8 starts, chosen on held-out training values.
+POSITIVE_CONFIG = TrainConfig(epochs=60, patience=15, random_restarts=7)
+# Cheating means doing well on values already seen, so this control must not select against it.
+ROW_CONFIG = TrainConfig(val_by="row")
+FULL_MLP_CONFIG = TrainConfig(batch_size=512, epochs=32, patience=32, random_restarts=0, val_by="row")
 MOD_SPLIT = contiguous_split(range(mod_add.P), 68)
 LINEAR_SPLIT = hole_and_tail_split(range(101), (35, 54), 80)
 FEW_B = tuple(range(0, mod_add.P, 15))  # 8 values: few enough pairs for a lookup table to memorize
@@ -73,12 +78,18 @@ def datasets(control: str, checkpoint: str):
             for i, k in enumerate(kinds)]
 
 
+def config(control: str, chart: str) -> TrainConfig:
+    if chart == "mlp-full":
+        return FULL_MLP_CONFIG
+    return {"positive": POSITIVE_CONFIG, "random-answer": ROW_CONFIG}.get(control, TrainConfig())
+
+
 def run_job(job: tuple[str, str, int, str]) -> EvalReport:
     control, chart, seed, checkpoint = job
     torch.set_num_threads(1)
     start = time.time()
     train, *evals = datasets(control, checkpoint)
-    iv = fit_chart(CHARTS[chart], train, seed, FULL_MLP_CONFIG if chart == "mlp-full" else None)
+    iv = fit_chart(CHARTS[chart], train, seed, config(control, chart))
     report = evaluate(iv, *evals, chart_name=chart, model_name=control, task_name=control, seed=seed)
     print(f"{control:15s} {chart:12s} seed {seed}  in-dist {report.in_dist_iia:.3f}  "
           f"OOD {report.ood_iia:.3f}  ({time.time() - start:.0f}s)", flush=True)
