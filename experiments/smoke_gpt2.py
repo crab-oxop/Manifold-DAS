@@ -14,7 +14,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from manifold_das import (CircleTorusChart, CurvedSplineArcChart, Linear1DChart, LinearMDChart,
                           ManifoldDASIntervention, UnconstrainedMLPChart, contiguous_split, manifold_das_loss)
-from tasks.base import TaskSpec, assert_aligned
+from tasks.base import intervention_position
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
@@ -33,19 +33,18 @@ def main() -> None:
     model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.float32).eval()
     model.requires_grad_(False)
 
-    task = TaskSpec("months", contiguous_split(MONTHS, 7),
-                    prompt=lambda m: f"The meeting is in {m}. Yes, the meeting is in",
-                    prefix=lambda m: f"The meeting is in {m}")
-    position = assert_aligned(tok.encode, task)
-    ids = {m: torch.tensor(tok.encode(task.prompt(m))) for m in task.split.train}
-    answer = {m: tok.encode(" " + m)[0] for m in task.split.train}
+    train_months = contiguous_split(MONTHS, 7).train
+    text = lambda m: f"The meeting is in {m}. Yes, the meeting is in"
+    position = intervention_position(tok.encode, text("May"), "The meeting is in May")
+    ids = {m: torch.tensor(tok.encode(text(m))) for m in train_months}  # every month is one token
+    answer = {m: tok.encode(" " + m)[0] for m in train_months}
     with torch.no_grad():
         correct = sum(model(ids[m][None]).logits[0, -1].argmax().item() == answer[m] for m in ids)
         hidden = torch.stack([model(x[None], output_hidden_states=True).hidden_states[args.layer + 1][0, position]
                               for x in ids.values()])
     print(f"GPT-2 names the month without any intervention: {correct}/{len(ids)}")
 
-    pairs = list(itertools.permutations(task.split.train, 2))[::3]  # 14 pairs keep this fast on CPU
+    pairs = list(itertools.permutations(train_months, 2))[::3]  # 14 pairs keep this fast on CPU
     base = torch.stack([ids[b] for b, _ in pairs])
     source = torch.stack([ids[s] for _, s in pairs])
     y = torch.tensor([answer[s] for _, s in pairs])
