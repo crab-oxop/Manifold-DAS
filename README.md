@@ -5,9 +5,31 @@ it can only swap *flat* coordinates. `manifold-das` extends [pyvene](https://git
 with coordinates that live on circles, tori and curved arcs. Each chart is invertible and has a capped
 ability to bend space, so it cannot fit just anything.
 
-**Status: week 1 of 4.** The charts, intervention, losses and splits work. The calibration controls
-(modular addition, linear circuit, random network) and the LLM experiments are not built yet, so there
-are no scientific results here.
+**Status: week 2 of 4.** The package and its three calibration controls work. The LLM experiments are not
+built yet, so nothing here says how real language models compute.
+
+## Can the method be trusted?
+
+Accuracy (IIA) is how often swapping one coordinate changes the network's answer to exactly the right new
+answer. "Unseen" means the swapped-in value never appeared in training. Means over 3 seeds of the chart fit,
+on one trained and one random network.
+
+| Control | Chart | Seen values | Unseen values |
+|---|---|---|---|
+| **Real circles**: network trained on (a + b) mod 113 | 1 straight line | 1.2% | 0.5% |
+| | 4 flat coordinates | 20.6% | 8.2% |
+| | **4 circles (4 angles)** | 99.9% | **99.2%** |
+| **Straight line**, with curved decoys | 1 straight line | 99.1% | **98.7%** |
+| | best curved chart | 98.9% | 98.2% |
+| **Random network**, nothing to find | 4 circles, `L = 4` | 2.0% | **0.5%** |
+| | uncapped MLP on the whole space | **91.4%** | 0.1% |
+
+The charts find circles when they exist, gain nothing when the circuit is straight, and stay at chance
+(0.9%) on a random network. The uncapped MLP shows why this matters: it "explains" a random network on the
+values it was fitted to, and only unseen values expose it.
+
+Reproduce with `python -m experiments.run_controls` (about 15 minutes on 4 CPU cores). Every run is in
+[`results/controls.jsonl`](results/controls.jsonl).
 
 ## Install and check
 
@@ -36,7 +58,7 @@ _, out = model({"input_ids": base}, [{"input_ids": source}], {"sources->base": p
 |---|---|---|
 | `Linear1DChart` | 1 flat coordinate (ordinary DAS) | isometry |
 | `LinearMDChart` | the whole flat subspace | isometry |
-| `CircleTorusChart` | 1 or 2 angles, keeping radii | see below |
+| `CircleTorusChart` | 1 or more angles, keeping radii | see below |
 | `CurvedSplineArcChart` | 1 curved coordinate | stretches by at most `L`, shrinks by at most `1/L` |
 | `UnconstrainedMLPChart` | 1 coordinate | none; negative control only |
 
@@ -55,3 +77,11 @@ _, out = model({"input_ids": base}, [{"input_ids": source}], {"sources->base": p
   `L`, float32 can slightly exceed that, so those cases are tested in float64.
 - **MLP control** is an exactly invertible coupling network, so it differs from the real charts only in
   having no cap.
+- **Positive control uses 4 circles.** The spec allows at most 2 and expects them to win by 20 points. The
+  trained network spreads each number over 4 circles, so even an exact swap of its strongest 1, 2, 3 and 4
+  circles scores 4%, 14%, 40% and 100%. Learned 1- and 2-circle charts reach 1% and 4%.
+- **Positive control site.** The swap happens before attention. At operand a's position, nothing reads the
+  "pre-MLP" activations the spec names, so a swap there cannot change the answer.
+- **Random control.** The spec's 2- and 3-dimensional MLP cannot cheat here: it stays at chance. Cheating is
+  reproduced with an MLP over the whole residual stream at "=", using 8 values of b. The capped charts are
+  tested on those same pairs, and at the positive control's site.

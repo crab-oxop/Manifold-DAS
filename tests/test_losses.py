@@ -29,3 +29,10 @@ def test_loss_terms_add_up():
     assert manifold_das_loss(logits, y, chart) > F.cross_entropy(logits, y)
     with pytest.raises(ValueError):
         manifold_das_loss(logits, y, chart, lambda_kl=0.1)
+
+
+def test_off_target_kl_is_zero_when_every_token_is_a_target():
+    logits = torch.randn(3, 2)
+    assert off_target_kl(logits, -logits, torch.tensor([[0, 1]] * 3)) == 0
+    # Mixed rows: only the first has an off-target token, and it holds all the renormalized mass.
+    assert off_target_kl(logits, -logits, torch.tensor([[0, 0], [0, 1], [0, 1]])).abs() < 1e-6

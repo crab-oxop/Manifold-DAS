@@ -144,6 +144,9 @@ def main() -> None:
     print()
     for passed, sentence in gates:
         print("PASS" if passed else "FAIL", sentence)
+    spec = {r.chart_name: r for r in reports if r.model_name == "positive" and r.seed == 0}
+    print("NOTE the spec's own positive control allows at most 2 circles and is not met: "
+          f"1 circle {spec['circle1-L2'].ood_iia:.1%}, 2 circles {spec['circle2-L2'].ood_iia:.1%} (seed 0)")
     if not all(passed for passed, _ in gates):
         raise SystemExit(1)
 

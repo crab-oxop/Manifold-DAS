@@ -6,7 +6,7 @@ import torch
 
 from manifold_das import Linear1DChart, contiguous_split, hole_and_tail_split
 from manifold_das.metrics import EvalReport, geometry_lift, iia, one_dof_ratio
-from manifold_das.trainer import TrainConfig, evaluate, fit_chart, swapped_logits
+from manifold_das.trainer import evaluate, fit_chart, swapped_logits
 from tasks import linear_control, mod_add
 
 SPLIT = hole_and_tail_split(range(101), (35, 54), 80)
@@ -55,10 +55,11 @@ def test_subset_keeps_rows_together():
 
 def test_training_finds_the_linear_variable():
     net = linear_control.LinearCircuit()
-    train = linear_control.make_pairs(net, SPLIT, "in_dist", 1500, 0)
+    train = linear_control.make_pairs(net, SPLIT, "in_dist", 3000, 0)
     evals = [linear_control.make_pairs(net, SPLIT, k, 1000, 1) for k in ("in_dist", "ood_source", "ood_both")]
-    iv = fit_chart(Linear1DChart, train, seed=0, cfg=TrainConfig(epochs=15, random_restarts=0))
+    iv = fit_chart(Linear1DChart, train, seed=0)
     report = evaluate(iv, *evals, chart_name="linear1d", model_name="synthetic", task_name="linear")
+    assert math.isfinite(report.off_target_kl)
     assert report.ood_iia > 0.95 and report.ood_iia == iia(swapped_logits(iv, evals[1]), evals[1].y_cf)
 
 
