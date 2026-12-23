@@ -34,14 +34,21 @@ class ModAddTransformer(nn.Module):
         """[B], [B] -> residual stream entering the layer, [B, 3, d]."""
         return F.embedding(torch.stack([a, b, torch.full_like(a, self.p)], 1), self.embed) + self.pos
 
-    def from_resid(self, h: torch.Tensor) -> torch.Tensor:
-        """[B, 3, d] -> logits [B, p]. Only the "=" position is read, so only it is computed."""
+    def resid_mid(self, h: torch.Tensor) -> torch.Tensor:
+        """[B, 3, d] -> residual stream at "=" after attention, before the MLP, [B, d]."""
         B, T, d = h.shape
         q = self.q(h[:, -1]).view(B, 1, self.heads, -1)
         k, v = (f(h).view(B, T, self.heads, -1) for f in (self.k, self.v))  # [B, 3, heads, d/heads]
         att = ((q * k).sum(-1, keepdim=True) / k.shape[-1] ** 0.5).softmax(1)
-        x = h[:, -1] + self.o((att * v).sum(1).reshape(B, d))
+        return h[:, -1] + self.o((att * v).sum(1).reshape(B, d))
+
+    def from_mid(self, x: torch.Tensor) -> torch.Tensor:
+        """[B, d] -> logits [B, p]."""
         return self.unembed(x + self.mlp(x))
+
+    def from_resid(self, h: torch.Tensor) -> torch.Tensor:
+        """[B, 3, d] -> logits [B, p], read at "="."""
+        return self.from_mid(self.resid_mid(h))
 
     def forward(self, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         return self.from_resid(self.resid_pre(a, b))
@@ -87,20 +94,50 @@ def frequency_power(model: ModAddTransformer) -> torch.Tensor:
     return power / power.sum()
 
 
-def make_pairs(model: ModAddTransformer, split: ValueSplit, kind: str, n: int, seed: int) -> InterchangeSet:
-    """n random (base a, source a', base b) rows; the counterfactual answer is a' + b.
+def make_pairs(model: ModAddTransformer, split: ValueSplit, kind: str, n: int, seed: int,
+               site: str = "operand", b_values: tuple[int, ...] | None = None) -> InterchangeSet:
+    """n random rows (base a, b; source a', b'); the counterfactual answer is a' + b.
 
-    The site is the residual stream at operand a's position, entering the layer. The spec says
-    "pre-MLP", but after the only attention layer nothing reads that position again, so a swap
-    there could never change the answer.
+    site="operand": the residual stream at a's position, entering the layer. The spec says
+    "pre-MLP", but after the only attention layer nothing reads that position again, so a
+    swap there could never change the answer.
+    site="answer": the pre-MLP residual stream at "=", where a and b are already mixed. Only
+    here can any map, however flexible, make a random network give chosen answers.
+    b_values limits b and b' (default: every residue).
     """
     g = torch.Generator().manual_seed(seed)
     values = torch.tensor(split.pairs(kind))
     a, a_src = values[torch.randint(len(values), (n,), generator=g)].unbind(1)
-    b = torch.randint(model.p, (n,), generator=g)
-    h, src = model.resid_pre(a, b), model.resid_pre(a_src, b)
+    bs = torch.tensor(b_values if b_values is not None else range(model.p))
+    b, b_src = bs[torch.randint(len(bs), (2, n), generator=g)]
+    h, src = model.resid_pre(a, b), model.resid_pre(a_src, b_src)
+    y_base, y_cf = (a + b) % model.p, (a_src + b) % model.p
+    if site == "answer":
+        return InterchangeSet(model.resid_mid(h), model.resid_mid(src), y_base, y_cf,
+                              lambda h_new, i: model.from_mid(h_new))
+    if site != "operand":
+        raise ValueError(f"unknown site {site!r}")
+    return InterchangeSet(h[:, 0], src[:, 0], y_base, y_cf,
+                          lambda h_new, i: model.from_resid(torch.cat([h_new[:, None], h[i, 1:]], 1)))
 
-    def run(h_new: torch.Tensor, i: torch.Tensor) -> torch.Tensor:
-        return model.from_resid(torch.cat([h_new[:, None], h[i, 1:]], 1))
 
-    return InterchangeSet(h[:, 0], src[:, 0], (a + b) % model.p, (a_src + b) % model.p, run)
+@torch.no_grad()
+def frequency_swap_iia(model: ModAddTransformer, max_circles: int = 6, n: int = 5000) -> list[float]:
+    """IIA from exactly swapping the network's strongest 1, 2, ... number circles.
+
+    Uses the known Fourier planes rather than learning them, so it shows how many circles
+    the network needs, and roughly how well a chart with that many could do.
+    """
+    E = model.embed[: model.p]
+    F_all = torch.fft.rfft(E - E.mean(0), dim=0)
+    top = frequency_power(model).topk(max_circles).indices + 1
+    a, a_src, b = torch.randint(model.p, (3, n), generator=torch.Generator().manual_seed(0))
+    out = []
+    for k in range(1, max_circles + 1):
+        kept = torch.zeros_like(F_all)
+        kept[top[:k]] = F_all[top[:k]]
+        circles = torch.fft.irfft(kept, n=model.p, dim=0)  # [p, d]
+        h = model.resid_pre(a, b)
+        h[:, 0] += circles[a_src] - circles[a]
+        out.append((model.from_resid(h).argmax(-1) == (a_src + b) % model.p).float().mean().item())
+    return out

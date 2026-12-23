@@ -32,6 +32,13 @@ class UnconstrainedMLPChart(InvertibleChart):
             nn.init.normal_(net[-1].weight, std=1e-3)  # starts near identity
             nn.init.zeros_(net[-1].bias)
             self.nets.append(net)
+        self.register_buffer("mu", torch.zeros(ambient_dim))
+        self.register_buffer("sigma", torch.ones(()))
+
+    @torch.no_grad()
+    def fit(self, z_train: torch.Tensor) -> None:
+        self.mu.copy_(z_train.mean(0))
+        self.sigma.copy_(z_train.std() + 1e-5)
 
     @staticmethod
     def _changes_causal(i: int, num_layers: int) -> bool:
@@ -48,6 +55,7 @@ class UnconstrainedMLPChart(InvertibleChart):
         return torch.cat([new, rest] if swap_side else [causal, new], -1)
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
+        z = (z - self.mu) / self.sigma
         for i in range(len(self.nets)):
             z = self._layer(z, i, invert=False)
         return z
@@ -55,4 +63,4 @@ class UnconstrainedMLPChart(InvertibleChart):
     def inverse(self, c: torch.Tensor) -> torch.Tensor:
         for i in reversed(range(len(self.nets))):
             c = self._layer(c, i, invert=True)
-        return c
+        return c * self.sigma + self.mu
