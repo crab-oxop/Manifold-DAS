@@ -12,6 +12,7 @@ for _L in [*BOUNDS, math.inf]:
     CHARTS[f"torus-L{_L}"] = lambda L=_L: CircleTorusChart(2, L)
     CHARTS[f"spline2d-L{_L}"] = lambda L=_L: CurvedSplineArcChart(2, L)
     CHARTS[f"spline3d-L{_L}"] = lambda L=_L: CurvedSplineArcChart(3, L)
+CHARTS["torus4"] = lambda: CircleTorusChart(4, 2.0)
 CHARTS["mlp2d"] = lambda: UnconstrainedMLPChart(2)
 CHARTS["mlp3d"] = lambda: UnconstrainedMLPChart(3)
 

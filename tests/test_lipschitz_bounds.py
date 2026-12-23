@@ -44,21 +44,18 @@ def test_spline_slope_between_knots_respects_the_cap(slope_cap):
 
 
 @pytest.mark.parametrize("L", BOUNDS)
-def test_circle_components_respect_L(L):
+def test_circle_whitening_respects_L(L):
     for seed in range(20):
         chart = scramble(CircleTorusChart(2, L), seed, std=5.0).double()
         s = chart.singular_values()
         assert s.max() <= math.sqrt(L) * TOL and s.min() >= 1 / math.sqrt(L) / TOL
-        th = torch.linspace(-math.pi, math.pi, 2001, dtype=torch.double)[:, None].expand(-1, 2)
-        slope = chart.warp(th, chart.fourier())[1]
-        assert slope.min() >= 1 / L / TOL and slope.max() <= (2 - 1 / L) * TOL
 
 
 @pytest.mark.parametrize("L", BOUNDS)
 def test_circle_chart_is_bilipschitz_away_from_the_centre(L):
     """Real pairs of points, including pairs that straddle the +/-pi seam."""
-    upper = (2 - 1 / L) * math.sqrt(L) * (math.pi / 2) / R_MIN  # pi/2: arc length vs chord
-    lower = 1 / (L * math.sqrt(L) * R_MAX)
+    upper = math.sqrt(L) * (math.pi / 2) / R_MIN  # pi/2: arc length vs chord
+    lower = 1 / (math.sqrt(L) * R_MAX)
     seam_pairs = 0
     for seed in range(10):
         chart = scramble(CircleTorusChart(1, L), seed, std=5.0).double()
@@ -66,7 +63,7 @@ def test_circle_chart_is_bilipschitz_away_from_the_centre(L):
         th = 2 * math.pi * torch.rand(20000, generator=g, dtype=torch.double) - math.pi
         th = torch.stack([th, th + 0.3 * torch.randn(20000, generator=g, dtype=torch.double)])
         r = R_MIN + (R_MAX - R_MIN) * torch.rand(2, 20000, generator=g, dtype=torch.double)
-        c = torch.stack([chart.warp(th[..., None], chart.fourier())[0][..., 0], torch.sqrt(r**2 + 1e-4)], -1)
+        c = torch.stack([th, torch.sqrt(r**2 + 1e-4)], -1)
         z1, z2 = chart.inverse(c)
         c1, c2 = chart(z1), chart(z2)
         d_angle, d_radius = wrapped_difference(c1[:, 0], c2[:, 0]), c1[:, 1] - c2[:, 1]

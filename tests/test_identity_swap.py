@@ -46,16 +46,6 @@ def test_circle_swap_takes_source_angle_and_base_radius(name):
     assert (angle_error * c_b[:, k:]).max() < 1e-4
 
 
-@pytest.mark.parametrize("name", ["circle-L4.0", "torus-L4.0"])
-def test_periodic_warp_has_no_effect_on_a_swap(name):
-    """g^-1(g(th_source)) = th_source, so the Fourier coefficients are causally inert."""
-    iv, base, src = make(name), torch.randn(64, 64), torch.randn(64, 64)
-    warped = iv(base, src)
-    with torch.no_grad():
-        iv.chart.raw_fourier.zero_()
-    torch.testing.assert_close(iv(base, src), warped, atol=1e-4, rtol=0)
-
-
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 def test_half_precision_in_and_out(dtype):
     iv, h = make("circle-L2.0"), torch.randn(8, 64, dtype=dtype)

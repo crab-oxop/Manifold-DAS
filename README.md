@@ -43,11 +43,10 @@ _, out = model({"input_ids": base}, [{"input_ids": source}], {"sources->base": p
 ## Where this differs from spec v1.0
 
 - **Circle inverse** uses `sqrt(r^2 - 1e-4)`, undoing the `1e-4` added in the forward pass.
-- **Circle bound.** An angle changes as `1/r`, so no global bound exists. `L` caps each part (the whitening
-  matrix to `[1/sqrt(L), sqrt(L)]`, the warp slope to `[1/L, 2 - 1/L]`). The test compares wrapped angles
-  at whitened radius 0.5 or more, where angles stretch by at most 2x more.
-- **Circle warp.** The Fourier warp cannot affect a swap, because `g^-1(g(angle)) = angle`. It is kept to
-  match the spec, but only the subspace, centre and whitening matrix affect accuracy.
+- **Circle bound.** An angle changes as `1/r`, so no global bound exists. `L` caps the whitening matrix to
+  `[1/sqrt(L), sqrt(L)]`. The test compares wrapped angles at whitened radius 0.5 or more.
+- **No circle warp.** The spec's Fourier warp cannot affect a swap, because `g^-1(g(angle)) = angle`, so it
+  was removed. Only the subspace, centre and whitening matrix matter.
 - **Spline bound.** Clamping knot slopes to `[1/L, L]` does not bound the spline between knots, nor the
   stretch from conditioning on other coordinates. Knots are clamped tighter, and the conditioning MLP
   shifts the spline with a capped slope instead of choosing its knots.
