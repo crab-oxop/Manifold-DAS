@@ -37,7 +37,9 @@ SWEEP = {f"{name}-L{L}": (lambda make=make, L=L: make(L))
                                             ("spline2d", lambda L: CurvedSplineArcChart(2, L)))}
 CHARTS = {**CORE, **SWEEP}  # core charts first, so a run that is cut short is still useful
 SCAN_CONFIG = TrainConfig(epochs=10, patience=4, random_restarts=0)
-FIT_CONFIG = TrainConfig(epochs=20, patience=5, random_restarts=1)
+FIT_CONFIG = TrainConfig(epochs=20, patience=5, random_restarts=2)
+# The flat baselines get more starts, so that a gain from curvature cannot come from an unlucky baseline.
+FLAT_CONFIG = TrainConfig(epochs=20, patience=5, random_restarts=5)
 
 
 def load(name: str, random_init: bool, device: str, dtype: torch.dtype) -> torch.nn.Module:
@@ -137,7 +139,8 @@ def main() -> None:
                     if (layer, chart, seed) in done:
                         continue
                     t = time.time()
-                    iv = fit_chart(CHARTS[chart], sets["train"], seed, FIT_CONFIG)
+                    iv = fit_chart(CHARTS[chart], sets["train"], seed,
+                                   FLAT_CONFIG if chart.startswith(("linear", "flat")) else FIT_CONFIG)
                     report = evaluate(iv, sets["in_dist"], sets["ood_source"], sets["ood_both"], chart_name=chart,
                                       model_name=label, task_name=name, layer=layer, seed=seed)
                     with log_path.open("a") as f:

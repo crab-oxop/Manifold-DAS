@@ -35,8 +35,10 @@ CHARTS = {
     # The whole 128-d residual stream, half of it swapped: the unrestricted map of Sutter et al.
     "mlp-full": lambda: UnconstrainedMLPChart(128, causal_dims=64, width=512),
 }
-# Finding four circles at once is a hard search: only about 1 start in 3 succeeds. Every
-# positive-control chart therefore gets the same 8 starts, chosen on held-out training values.
+# Every fit in the first two controls gets 8 starts, compared on held-out training values.
+# One start is a gamble even for a straight line, which can settle on a tilted direction that
+# mixes in a decoy (OOD 87% instead of 99%). An unlucky baseline would look like a gain from curvature.
+LINEAR_CONFIG = TrainConfig(random_restarts=7)
 POSITIVE_CONFIG = TrainConfig(epochs=60, patience=15, random_restarts=7)
 # Cheating means doing well on values already seen, so this control must not select against it.
 ROW_CONFIG = TrainConfig(val_by="row")
@@ -81,7 +83,7 @@ def datasets(control: str, checkpoint: str):
 def config(control: str, chart: str) -> TrainConfig:
     if chart == "mlp-full":
         return FULL_MLP_CONFIG
-    return {"positive": POSITIVE_CONFIG, "random-answer": ROW_CONFIG}.get(control, TrainConfig())
+    return {"positive": POSITIVE_CONFIG, "linear": LINEAR_CONFIG, "random-answer": ROW_CONFIG}.get(control, TrainConfig())
 
 
 def run_job(job: tuple[str, str, int, str]) -> EvalReport:

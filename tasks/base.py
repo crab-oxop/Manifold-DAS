@@ -27,6 +27,7 @@ class TaskSpec:
     prompt: Callable[[Hashable, Hashable], str]
     prefix: Callable[[Hashable, Hashable], str]        # the prompt, cut right after the value
     answer: Callable[[Hashable, Hashable], str]        # with its leading space, if any
+    clear: Callable[[Hashable, Hashable], bool] = lambda value, context: True  # False: too close to call, not used
 
 
 def intervention_position(encode: Encode, prompt: str, prefix: str) -> int:
@@ -121,6 +122,8 @@ def sample_pairs(enc: EncodedTask, keep: torch.Tensor, n_train: int, n_eval: int
         draw = draw[torch.randperm(len(draw), generator=g)]
         changed, same = [], []
         for b, s in draw.tolist():
+            if not task.clear(task.examples[s][0], task.examples[b][1]):
+                continue
             y = task.answer(task.examples[s][0], task.examples[b][1])
             (changed if y != task.answer(*task.examples[b]) else same).append((b, s, y))
         half = min(len(same), n // 2)

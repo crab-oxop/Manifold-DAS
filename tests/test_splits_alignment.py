@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from manifold_das import ValueSplit, contiguous_split, hole_and_tail_split
@@ -37,15 +39,7 @@ def test_overlap_and_bad_holes_are_rejected():
 
 def digit_encode(text):
     """Toy tokenizer that, like Qwen2.5's, makes every digit its own token."""
-    tokens, word = [], ""
-    for ch in text:
-        if ch.isdigit() or ch == " ":
-            tokens += [word] if word else []
-            word = "" if ch.isdigit() else " "
-            tokens += [ch] if ch.isdigit() else []
-        else:
-            word += ch
-    return tokens + ([word] if word else [])
+    return re.findall(r"\d| ?[A-Za-z]+|[^\dA-Za-z]", text)
 
 
 def number_task(values):

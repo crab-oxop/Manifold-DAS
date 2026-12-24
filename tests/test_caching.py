@@ -23,31 +23,37 @@ def build(name):
     return MODELS[name]().eval().requires_grad_(False)
 
 
-def random_prompts(n=12, T=10):
+def random_prompts(n=12, T=10, shared=0):
     g = torch.Generator().manual_seed(1)
     ids, last = torch.randint(1, 64, (n, T), generator=g), torch.randint(4, T, (n,), generator=g)
     for i, end in enumerate(last):
         ids[i, end + 1:] = 0  # right padding
+    ids[:, :shared] = ids[0, :shared]
     return ids, last
 
 
 @pytest.mark.parametrize("layer", [0, 2, 3])
+@pytest.mark.parametrize("shared", [0, 3])
 @pytest.mark.parametrize("name", MODELS)
-def test_partial_forward_equals_full_forward(name, layer):
-    model, (ids, last) = build(name), random_prompts()
+def test_partial_forward_equals_full_forward(name, shared, layer):
+    model, (ids, last) = build(name), random_prompts(shared=shared)
     caches, top = cache_layers(model, ids, last, [layer], batch=5)
-    rows, pos = torch.arange(len(ids)), torch.full((len(ids),), 2)
-    out = caches[layer].run_from(rows, pos, caches[layer].at(rows, pos))
+    assert caches[layer].frozen.prefix_len == shared
+    rows, pos = torch.arange(len(ids)), torch.full((len(ids),), 3)
+    for _ in range(2):  # a second call must not see keys left over from the first
+        out = caches[layer].run_from(rows, pos, caches[layer].at(rows, pos))
     unpadded = torch.stack([model(ids[i:i + 1, : last[i] + 1]).logits[0, -1] for i in rows])
     torch.testing.assert_close(out, unpadded, atol=1e-5, rtol=1e-5)
     assert (top == unpadded.argmax(-1)).all()
 
 
+@pytest.mark.parametrize("shared", [0, 2])
 @pytest.mark.parametrize("name", MODELS)
-def test_cached_swap_equals_pyvene(name):
+def test_cached_swap_equals_pyvene(name, shared):
     """The fast path must agree with an ordinary pyvene interchange intervention."""
     model, layer, pos = build(name), 1, 3
     ids = torch.randint(1, 64, (6, 8), generator=torch.Generator().manual_seed(2))
+    ids[:, :shared] = ids[0, :shared]
     base, source = ids[:3], ids[3:]
     iv = ManifoldDASIntervention(32, CircleTorusChart(2))
     caches, _ = cache_layers(model, ids, torch.full((6,), 7), [layer])
@@ -76,8 +82,15 @@ def test_cached_swap_equals_pyvene(name):
     torch.testing.assert_close(fast, slow, atol=1e-5, rtol=1e-5)
 
 
+def test_positions_in_the_shared_prefix_are_rejected():
+    model, (ids, last) = build("gpt2"), random_prompts(shared=3)
+    cache = cache_layers(model, ids, last, [1])[0][1]
+    with pytest.raises(ValueError, match="shared prefix"):
+        cache.at(torch.arange(2), torch.tensor([2, 2]))
+
+
 def test_gradients_reach_the_intervention_only():
-    model, (ids, last) = build("qwen2"), random_prompts()
+    model, (ids, last) = build("qwen2"), random_prompts(shared=2)
     caches, _ = cache_layers(model, ids, last, [1])
     iv = ManifoldDASIntervention(32, CircleTorusChart(1))
     rows, pos = torch.arange(6), torch.full((6,), 2)
