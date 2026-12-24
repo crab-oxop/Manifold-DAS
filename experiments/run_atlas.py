@@ -74,6 +74,7 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--dtype", default=None, choices=["float32", "bfloat16", "float16"])
     parser.add_argument("--out", type=Path, default=Path("results/atlas"))
+    parser.add_argument("--stop-at", type=float, default=math.inf, help="Unix time after which no new fit starts")
     args = parser.parse_args()
 
     # float16 can overflow in Gemma-2, and its small gradients can vanish; bfloat16 does neither.
@@ -138,6 +139,9 @@ def main() -> None:
                 for seed in range(args.seeds):
                     if (layer, chart, seed) in done:
                         continue
+                    if time.time() > args.stop_at:
+                        print("time limit reached; run the same command again to continue")
+                        return
                     t = time.time()
                     iv = fit_chart(CHARTS[chart], sets["train"], seed,
                                    FLAT_CONFIG if chart.startswith(("linear", "flat")) else FIT_CONFIG)
