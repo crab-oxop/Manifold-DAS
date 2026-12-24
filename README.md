@@ -5,8 +5,9 @@ it can only swap *flat* coordinates. `manifold-das` extends [pyvene](https://git
 with coordinates that live on circles, tori and curved arcs. Each chart is invertible and has a capped
 ability to bend space, so it cannot fit just anything.
 
-**Status: week 2 of 4.** The package and its three calibration controls work. The LLM experiments are not
-built yet, so nothing here says how real language models compute.
+**Status: week 3 of 4.** The package and its three calibration controls work, and the language model
+experiments are ready to run on Kaggle. They have not been run yet, so nothing here says how real language
+models compute.
 
 ## Can the method be trusted?
 
@@ -16,22 +17,39 @@ on one trained and one random network.
 
 | Control | Chart | Seen values | Unseen values |
 |---|---|---|---|
-| **Real circles**: network trained on (a + b) mod 113 | 1 straight line | 1.1% | 0.5% |
-| | 4 flat coordinates | 21.0% | 8.0% |
-| | **4 circles (4 angles)** | 97.2% | **89.2%** |
-| **Straight line**, with curved decoys | 1 straight line | 99.2% | **98.7%** |
-| | best curved chart | 98.9% | 98.2% |
-| **Random network**, nothing to find | 4 circles, `L = 4` | 2.0% | **0.5%** |
+| **Real circles**: network trained on (a + b) mod 113 | 1 straight line | 1.2% | 0.5% |
+| | 4 flat coordinates | 21.1% | 8.4% |
+| | **4 circles (4 angles)** | 99.8% | **99.5%** |
+| **Straight line**, with curved decoys | 1 straight line | 99.0% | **98.6%** |
+| | best curved chart | 99.0% | 98.1% |
+| **Random network**, nothing to find | 4 circles, `L = 4` | 2.0% | **0.6%** |
 | | uncapped MLP on the whole space | **91.4%** | 0.1% |
 
 The charts find circles when they exist, gain nothing when the circuit is straight, and stay at chance
 (0.9%) on a random network. The uncapped MLP shows why this matters: it "explains" a random network on the
 values it was fitted to, and only unseen values expose it.
 
-The four-circle score depends on the fit: its three seeds scored 74.2%, 94.0% and 99.4% on unseen values.
+Single fits are a gamble: even the straight line sometimes settles on a tilted direction and drops from 99%
+to 87%, which would make curved charts look better than they are. Each fit in the first two controls
+therefore keeps the best of 8 starts, compared on training values held out from the fit, never on the unseen
+test values.
 
-Reproduce with `python -m experiments.run_controls` (about 15 minutes on 4 CPU cores). Every run is in
+Reproduce with `python -m experiments.run_controls` (about 25 minutes on 4 CPU cores). Every run is in
 [`results/controls.jsonl`](results/controls.jsonl).
+
+## Language model experiments
+
+Open [`notebooks/kaggle_atlas.ipynb`](notebooks/kaggle_atlas.ipynb) on Kaggle with two free T4 GPUs. It saves
+every finished fit and can be rerun to continue. Prompts the model gets wrong are dropped, and so is any task
+below 90%. Qwen2.5-1.5B's accuracy:
+
+| Task | Swapped value | Correct |
+|---|---|---|
+| Months ("What month is 2 months after May?") | month | 92% |
+| Clock ("What time is 3 hours after ten o'clock?") | hour | 95% |
+| Line breaks (does the next word fit?) | characters on the line | 96% |
+| Number comparison ("Is 47 larger than 62?") | first number | 97% |
+| Year order ("Is the year 1947 before the year 1962?") | first year | 93% |
 
 ## Install and check
 
@@ -87,3 +105,10 @@ _, out = model({"input_ids": base}, [{"input_ids": source}], {"sources->base": p
 - **Random control.** The spec's 2- and 3-dimensional MLP cannot cheat here: it stays near chance. Cheating is
   reproduced with an MLP over the whole residual stream at "=", using 8 values of b. The capped charts are
   tested on those same pairs, and at the positive control's site.
+- **Task prompts.** Wordings were tuned so that Qwen2.5-1.5B can do the tasks; it cannot do the spec's "3 months
+  after {M} is". Steps are at most 3 months or hours. Comparisons are answered yes or no, because swapping a
+  number's last digit cannot make the model copy a different first digit. Line widths vary from 20 to 56:
+  at the spec's 40 or 50, the next word always fits for every count in the training range. Near ties are left
+  out for line breaks (3 characters or fewer) and years (under 10 apart).
+- **Layer choice** uses training values only, so the test values stay unseen.
+- **Precision on GPU** is bfloat16 rather than float16, which can overflow in Gemma-2.

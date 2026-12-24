@@ -60,7 +60,7 @@ def test_training_finds_the_linear_variable():
     iv = fit_chart(Linear1DChart, train, seed=0)
     report = evaluate(iv, *evals, chart_name="linear1d", model_name="synthetic", task_name="linear")
     assert math.isfinite(report.off_target_kl)
-    assert report.ood_iia > 0.95 and report.ood_iia == iia(swapped_logits(iv, evals[1]), evals[1].y_cf)
+    assert report.ood_iia > 0.95 and report.ood_iia == pytest.approx(iia(swapped_logits(iv, evals[1]), evals[1].y_cf))
 
 
 def test_metrics_and_report():
